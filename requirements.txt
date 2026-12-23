@@ -10,11 +10,16 @@ langchain-community
 langchain-openai
 langchain-google-genai
 langchain-ollama
+langchain-groq
 openai
 
 # Vector DB
 chromadb
 langchain-chroma
+
+# Embeddings - Hugging Face
+langchain-huggingface
+sentence-transformers
 
 # File ingestion
 PyPDF2

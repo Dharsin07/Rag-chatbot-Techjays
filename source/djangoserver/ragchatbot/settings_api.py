@@ -1,4 +1,5 @@
 import json
+import os
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from django.contrib.auth.decorators import login_required
@@ -7,9 +8,9 @@ from .models import LLMSettings
 from .crypto import encrypt_str
 
 DEFAULTS = {
-    "provider": "openai",
-    "model": "gpt-4o-mini",
-    "temperature": 0.2,
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "temperature": 0.1,
     "ollama_base_url": "http://localhost:11434",
 }
 
@@ -19,11 +20,13 @@ def llm_settings_api(request):
     obj, _ = LLMSettings.objects.get_or_create(user=request.user, defaults=DEFAULTS)
 
     def has_key_for_provider(p: str) -> bool:
+        if p == "groq":
+            return bool(obj.groq_api_key_enc) or bool(os.getenv("GROQ_API_KEY", "").strip())
         if p == "openai":
             return bool(obj.openai_api_key_enc)
         if p == "google":
             return bool(obj.google_api_key_enc)
-        return False 
+        return False
 
     if request.method == "GET":
         return JsonResponse({
@@ -43,7 +46,11 @@ def llm_settings_api(request):
 
     api_key = (payload.get("api_key") or "").strip()
 
-    if provider == "openai":
+    if provider == "groq":
+        if api_key:
+            obj.groq_api_key_enc = encrypt_str(api_key)
+
+    elif provider == "openai":
         if api_key:
             obj.openai_api_key_enc = encrypt_str(api_key)
 
@@ -55,7 +62,9 @@ def llm_settings_api(request):
         obj.ollama_base_url = (payload.get("base_url") or obj.ollama_base_url).strip() or "http://localhost:11434"
 
     if payload.get("clear_api_key") is True:
-        if provider == "openai":
+        if provider == "groq":
+            obj.groq_api_key_enc = ""
+        elif provider == "openai":
             obj.openai_api_key_enc = ""
         elif provider == "google":
             obj.google_api_key_enc = ""

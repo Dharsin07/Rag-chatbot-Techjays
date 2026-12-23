@@ -1,4 +1,4 @@
-﻿document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", () => {
     function renderMarkdown(md) {
         if (window.marked && window.DOMPurify) {
             marked.setOptions({ gfm: true, breaks: true });
@@ -54,7 +54,7 @@
                 "Content-Type": "application/json",
                 "X-CSRFToken": csrftoken,
             },
-            body: JSON.stringify({ clear_api_key: true }),
+            body: JSON.stringify({ provider: providerSelect.value, clear_api_key: true }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -80,12 +80,12 @@
         const res = await fetch("/api/settings/");
         const data = await res.json();
 
-        providerSelect.value = data.provider || "openai";
+        providerSelect.value = data.provider || "groq";
         apiKeyInput.value = "";
         apiKeyInput.placeholder = data.has_api_key ? "Saved (enter to replace)" : "Paste key…";
         baseUrlInput.value = data.base_url || "";
         modelInput.value = data.model || "";
-        tempInput.value = String(data.temperature ?? 0.2);
+        tempInput.value = String(data.temperature ?? 0.1);
 
         applyProviderUI(providerSelect.value);
     }
@@ -209,7 +209,7 @@
         if (isStreaming && activeAbortController) activeAbortController.abort();
 
         currentChatId = null;
-        title = "New Conversation";
+        const title = "New Conversation";
         sidebarTitle.textContent = title
         topbarTitle.textContent = title
         messagesEl.innerHTML = "";
@@ -298,6 +298,15 @@
         promptEl.value = "";
         autosize();
 
+        // Capture prior history BEFORE appending the current user message and empty bot placeholder
+        const history = Array.from(messagesEl.querySelectorAll(".msg"))
+            .map((node) => {
+                const role = node.classList.contains("user") ? "user" : "assistant";
+                const content = (node.querySelector(".bubble")?.textContent ?? "").trim();
+                return { role, content };
+            })
+            .filter((item) => item.content.length > 0);
+
         addMessage("user", prompt);
 
         const botMsg = addMessage("bot", "");
@@ -311,12 +320,6 @@
         setSendMode("stop");
 
         try {
-            const history = Array.from(messagesEl.querySelectorAll(".msg")).map((node) => {
-                const role = node.classList.contains("user") ? "user" : "assistant";
-                const content = node.querySelector(".bubble")?.textContent ?? "";
-                return { role, content };
-            });
-
             botMarkdown = "";
             botBubble.innerHTML = "";
 
@@ -331,6 +334,16 @@
                         botMarkdown += (obj.token || "");
                         botBubble.innerHTML = renderMarkdown(botMarkdown);
                         scrollToBottom();
+                    } else if (event === "fallback") {
+                        const obj = JSON.parse(data);
+                        botMarkdown = obj.message || "The requested information was not found in the uploaded document.";
+                        botBubble.innerHTML = renderMarkdown(botMarkdown);
+                        if (botSources) {
+                            const list = botSources.querySelector(".sources-list");
+                            if (list) list.innerHTML = "";
+                            botSources.hidden = true;
+                        }
+                        scrollToBottom();
                     } else if (event === "sources") {
                         const obj = JSON.parse(data);
                         const sources = obj.sources || [];
@@ -340,7 +353,7 @@
                             list.innerHTML = "";
 
                             if (!sources.length) {
-                                botSources.hidden = true;   
+                                botSources.hidden = true;
                                 return;
                             }
 
@@ -354,8 +367,9 @@
                                 list.appendChild(row);
                             }
 
-                            botSources.hidden = false; 
-                            if (sources.length > 0) botSources.open = false;
+                            botSources.hidden = false;
+                            const detailsEl = botSources.querySelector("details");
+                            if (detailsEl && sources.length > 0) detailsEl.open = false;
                         }
                     } else if (event === "start") {
                         const obj = JSON.parse(data);
@@ -424,14 +438,22 @@
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+            const errList = Array.isArray(data?.errors) && data.errors.length
+                ? data.errors.map(e => `${e.file}: ${e.error}`).join("; ")
+                : "";
             const msg =
-                (data && (data.error || data.detail)) ? (data.error || data.detail) : `HTTP ${res.status}`;
+                errList || ((data && (data.error || data.detail)) ? (data.error || data.detail) : `HTTP ${res.status}`);
             const hint = data && data.hint ? `\n${data.hint}` : "";
             uploadStatus.textContent = "Failed: " + msg + hint;
             return;
         }
 
-        uploadStatus.textContent = "Indexed ✓ " + data.files.map(x => `${x.name} (${x.chunks} chunks)`).join(", ");
+        let statusText = "Indexed ✓ " + (data.files || []).map(x => `${x.name} (${x.chunks} chunks)`).join(", ");
+        if (Array.isArray(data.errors) && data.errors.length) {
+            statusText += " | Errors: " + data.errors.map(e => `${e.file}: ${e.error}`).join("; ");
+        }
+        uploadStatus.textContent = statusText;
+        uploadInput.value = "";
     });
 
     const knowledgeBtn = document.getElementById("knowledgeBtn");
@@ -658,7 +680,7 @@
 
         currentChatId = data.chat.id;
 
-        title = data.chat.title || "New Conversation"; 
+        const title = data.chat.title || "New Conversation"; 
         sidebarTitle.textContent = title
         topbarTitle.textContent = title
         messagesEl.innerHTML = "";

@@ -5,10 +5,20 @@ EMBED_DEFAULTS = {
     "openai": ("text-embedding-3-small", 1536),
     "google": ("text-embedding-004", None),
     "ollama": ("nomic-embed-text", 768),
+    "huggingface": ("sentence-transformers/all-MiniLM-L6-v2", 384),  # Default HF model with dims
 }
 
 def get_embeddings_for_backend(user, backend: str):
+    """
+    Get embeddings for a specific backend.
+    Used during document upload to ingest files with the right embedding model.
+    """
     cfg, _ = LLMSettings.objects.get_or_create(user=user)
+
+    if backend == "huggingface":
+        from .hf_embeddings_provider import get_hf_embeddings
+        embedding_model = getattr(cfg, 'embedding_model', EMBED_DEFAULTS["huggingface"][0])
+        return get_hf_embeddings(embedding_model)
 
     if backend == "openai":
         from langchain_openai import OpenAIEmbeddings

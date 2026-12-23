@@ -1,4 +1,4 @@
-﻿{% load static %}
+{% load static %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -29,11 +29,14 @@
             <div class="sidebar-footer">
                 <div class="muted">{{ request.user.get_username }}</div>
 
-                <a href="{% url 'logout' %}"
-                   class="btn secondary"
-                   style="margin-top:8px; width:100%; text-align:center; text-decoration:none;">
-                    Logout
-                </a>
+                <form method="post" action="{% url 'logout' %}" style="margin-top:8px;">
+                    {% csrf_token %}
+                    <button type="submit"
+                            class="btn secondary"
+                            style="width:100%; text-align:center;">
+                        Logout
+                    </button>
+                </form>
             </div>
         </aside>
 
@@ -79,6 +82,7 @@
                 <label class="field">
                     <div class="label">Provider</div>
                     <select id="providerSelect">
+                        <option value="groq">Groq</option>
                         <option value="openai">OpenAI</option>
                         <option value="google">Google (Gemini)</option>
                         <option value="ollama">Ollama</option>
@@ -98,7 +102,7 @@
 
                 <label class="field">
                     <div class="label">Model</div>
-                    <input id="modelInput" type="text" placeholder="e.g. gpt-4o-mini / gemini-1.5-pro / llama3.1" />
+                    <input id="modelInput" type="text" placeholder="e.g. openai/gpt-oss-120b / gpt-4o-mini / gemini-1.5-pro / llama3.1" />
                 </label>
 
                 <label class="field">

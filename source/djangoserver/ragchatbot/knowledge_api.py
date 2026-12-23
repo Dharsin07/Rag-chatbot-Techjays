@@ -16,7 +16,7 @@ from .rag_store import (
     collection_name_for_backend,
 )
 
-BACKENDS = ["openai", "google", "ollama"]
+BACKENDS = ["openai", "google", "ollama", "huggingface"]
 
 def _fmt_size(n: int) -> str:
     for unit in ["B", "KB", "MB", "GB"]:
@@ -34,7 +34,7 @@ def list_knowledge_files(request):
         items.append({
             "id": f.id,
             "name": f.original_name,
-            "backend": getattr(f, "backend", "openai"),
+            "backend": getattr(f, "backend", "huggingface"),
             "size_bytes": int(f.size_bytes),
             "size_human": _fmt_size(int(f.size_bytes)),
             "created_at": f.created_at.isoformat(),
@@ -52,24 +52,27 @@ def _delete_collection(user_id: int, backend: str):
 def _reindex_backend(request, backend: str):
     _delete_collection(request.user.id, backend)
 
+    qs = KnowledgeFile.objects.filter(user=request.user, backend=backend).order_by("created_at")
+    if not qs.exists():
+        return {"backend": backend, "files": 0, "chunks": 0}
+
     embeddings = get_embeddings_for_backend(request.user, backend)
     vs = get_vectorstore_for_backend(request.user.id, backend, embeddings)
-    splitter = RecursiveCharacterTextSplitter(chunk_size=900, chunk_overlap=120)
-
-    qs = KnowledgeFile.objects.filter(user=request.user, backend=backend).order_by("created_at")
     total_chunks = 0
 
     for kf in qs:
         abs_path = default_storage.path(kf.file.name)
-        docs = load_file_to_docs(abs_path, kf.original_name)
-        for d in docs:
+        # load_file_to_docs already returns chunked Documents via DocumentProcessor
+        chunks = load_file_to_docs(abs_path, kf.original_name)
+        for d in chunks:
             d.metadata["user_id"] = request.user.id
             d.metadata["source"] = kf.original_name
+            d.metadata["document_name"] = kf.original_name
             d.metadata["kb_backend"] = backend
 
-        chunks = splitter.split_documents(docs)
-        vs.add_documents(chunks)
-        total_chunks += len(chunks)
+        if chunks:
+            vs.add_documents(chunks)
+            total_chunks += len(chunks)
 
     return {"backend": backend, "files": qs.count(), "chunks": total_chunks}
 
@@ -85,7 +88,7 @@ def delete_knowledge_file(request):
     except KnowledgeFile.DoesNotExist:
         return JsonResponse({"error": "File not found"}, status=404)
 
-    backend = getattr(kf, "backend", "openai")
+    backend = getattr(kf, "backend", "huggingface")
 
     try:
         if default_storage.exists(kf.file.name):
